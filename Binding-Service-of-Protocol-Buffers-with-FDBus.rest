@@ -54,10 +54,9 @@ It also generate a service class which contains the four methods:
 
 Implementing the Server
 =========================
-
 Implementing Server Class
 -----------------------------
-The majority of work of server is to implement virtual methods in subclass of FdbPbExample::MediaPlayerService as below:
+The majority of work of server is to implement virtual methods in subclass of ``FdbPbExample::MediaPlayerService`` as below:
 
 .. code-block:: C++
 
@@ -92,17 +91,7 @@ The majority of work of server is to implement virtual methods in subclass of Fd
          response->set_minute(42);
          response->set_second(35);
     }
-    void EmitElapseTime(::google::protobuf::RpcController* controller,
-                         const ::FDBPB_EXAMPLE::ElapseTime* request,
-                         ::google::protobuf::Empty* response,
-                         ::google::protobuf::Closure* done)
-    {
-         std::cout << "EmitElapseTime is broadcasted, "
-                   << request->hour() << ", "
-                   << request->minute() << ", "
-                   << request->second() << std::endl;
-    }
-     void CallNextSong(::google::protobuf::RpcController* controller,
+    void CallNextSong(::google::protobuf::RpcController* controller,
                       const ::FDBPB_EXAMPLE::SongId* request,
                       ::google::protobuf::Empty* response,
                       ::google::protobuf::Closure* done) {
@@ -115,7 +104,6 @@ Above is just an example and nothing is done but printing input request message 
 
 Registering Protobuf Service to FDBus
 ---------------------------------------
-
 After the service class is implemented, next step is to register it to FDBus. The following is a demonstration:
 
 .. code-block:: C++
@@ -135,7 +123,7 @@ After the service class is implemented, next step is to register it to FDBus. Th
             }
         }, "Call");
 
-The ``offerPbService()`` create a FDBus server with bus name being "com.xxx.media-service", bind it with ``CMyMediaPlayerService`` derived from generated protobuf service and registering a lambda to process online/offline notification. The last parameter "Call" tell offerPbService() to only pick out the methods starting with "Call" string as method handle. In above proto file the following methods will be registered:
+The ``offerPbService()`` creates a FDBus server with bus name being "com.xxx.media-service", bind it with protobuf service ``CMyMediaPlayerService`` and registering a lambda to process online/offline notification. It also return a channel for event broadcast to clients. The last parameter "Call" tell ``offerPbService()`` to only pick out the methods starting with "Call" string as method handle. In above proto file the following methods will be registered:
 
 - CallNowPlayingInfo
 - CallSearchMetaData
@@ -157,3 +145,59 @@ IDL of protobuf doesn't support event broadcast. However if we regard event broa
  FDBPB_EXAMPLE::MediaPlayerService::Stub server(g_fdb_broadcast_channel);
  server.EmitElapseTime(0, &et, 0, 0);
 
+The piece of code is very interesting: FDBPB_EXAMPLE::MediaPlayerService::Stub is a class used by client to initiate method call, but here we create an instance of it at server side. It is not intended to make a method call, instead, a broadcast channel is binded with it so that when  ``EmitElapseTime()`` is called, method call is converted to event broadcast of FDBus. In this way event broadcast is supported by protobus although not supported by protobuf IDL.
+
+Note that for methods acting as event handle like EmitElapseTime, no response is needed thereby ``google.protobuf.Empty`` is returned in proto IDL.
+
+Implementing the Client
+=========================
+Implementing Server Class
+-----------------------------
+At client side if event will be processed, you still need to subclass the generated ``FdbPbExample::MediaPlayerService`` and implement methods acting as event handle:
+
+.. code-block:: C++
+
+ class CMyMediaPlayerService : public FDBPB_EXAMPLE::MediaPlayerService
+ {
+ public:
+    CMyMediaPlayerService()
+    {}
+    
+    void EmitElapseTime(::google::protobuf::RpcController* controller,
+                         const ::FDBPB_EXAMPLE::ElapseTime* request,
+                         ::google::protobuf::Empty* response,
+                         ::google::protobuf::Closure* done)
+    {
+         std::cout << "EmitElapseTime is broadcasted, "
+                   << request->hour() << ", "
+                   << request->minute() << ", "
+                   << request->second() << std::endl;
+    }
+ };
+
+Registering Protobuf Service to FDBus
+---------------------------------------
+After the service class is implemented, next step is to register it to FDBus. The following is a demonstration:
+
+.. code-block:: C++
+
+ static CMyMediaPlayerService g_fdb_pb_server;
+ static CFdbPbComponent g_fdb_media_player_component("media player");
+ static google::protobuf::RpcChannel *g_fdb_invoke_channel = 0;
+ g_fdb_invoke_channel =  g_fdb_media_player_component.queryPbService("com.xxx.media-service", &g_fdb_pb_server,
+        [](CFdbBaseObject *obj, FdbSessionId_t sid, bool online, bool first_or_last){
+            if (online && first_or_last)
+            {
+                g_fdb_invoke_timer.enable();
+            }
+            else if (!online && first_or_last)
+            {
+                g_fdb_invoke_timer.disable();
+            }
+        }, "Emit");
+
+The ``queryPbService()`` creates a FDBus client with bus name being "com.xxx.media-service", bind it with protobuf service ``CMyMediaPlayerService``  and registering a lambda to process online/offline notification. It also return a channel for method call upon the server. The last parameter "Emit" tell ``queryPbService()`` to only pick out the methods starting with "Emit" string as event handle. In above proto file the following methods will be registered:
+
+- EmitElapseTime
+
+When server broadcasts event by calling ``FDBPB_EXAMPLE::MediaPlayerService::Stub::EmitElapseTime()`` (see example of server), ``CMyMediaPlayerService::EmitElapseTime()`` implemented at client side will be called.
