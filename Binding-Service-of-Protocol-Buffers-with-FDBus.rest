@@ -71,12 +71,14 @@ The majority of work at server side is to implement virtual methods in subclass 
                          ::FDBPB_EXAMPLE::ElapseTime* response,
                          ::google::protobuf::Closure* done)
     {
+        // process request from clients
         std::cout << "CallNowPlayingInfo is called, "
                   << request->artist() << ", "
                   << request->album() << ", "
                   << request->genre() << ", "
                   << request->title() << ", "
                   << request->file_name() << std::endl;
+        // fill with data that will be replied to clients
         response->set_hour(5);
         response->set_minute(23);
         response->set_second(26);
@@ -86,7 +88,9 @@ The majority of work at server side is to implement virtual methods in subclass 
                          ::FDBPB_EXAMPLE::ElapseTime* response,
                          ::google::protobuf::Closure* done)
     {
+         // No request is requested
          std::cout << "CallSearchMetaData is called" << std::endl;
+         // fill with data that will be replied to clients
          response->set_hour(6);
          response->set_minute(42);
          response->set_second(35);
@@ -95,8 +99,10 @@ The majority of work at server side is to implement virtual methods in subclass 
                       const ::FDBPB_EXAMPLE::SongId* request,
                       ::google::protobuf::Empty* response,
                       ::google::protobuf::Closure* done) {
+         // process request from clients
          std::cout << "CallNextSong is called, "
                    << request->id() << std::endl;
+         // no response will be replied
      }
  };
 
@@ -168,10 +174,12 @@ At client side if event will be subscribed and processed, you still need to subc
                          ::google::protobuf::Empty* response,
                          ::google::protobuf::Closure* done)
     {
+         // process request from clients
          std::cout << "EmitElapseTime is broadcasted, "
                    << request->hour() << ", "
                    << request->minute() << ", "
                    << request->second() << std::endl;
+         // for broadcast, no response is needed
     }
  };
 
