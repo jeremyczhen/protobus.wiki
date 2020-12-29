@@ -1,6 +1,6 @@
 Introduction
 ================
-Google Protocol Buffers is not just a serializer/deserializer for data transmission or storage. It is also an powerful IDL (Interface Description Language) with code generation for multiple programming language. It is not only able to describe complex data structure - message, it can also describe service - the collect of functions carried out by transmission of message between client and server. However, the generated code is just a skeleton and only contain common part of all 'backends', and the real binding to specific 'backend' depends on the choose of underlying channel. The 'backend' here represents an implementation of IPC solution such as http or socket. Google have already gave a 'backend' for communication via http - grpc. FDBus, being an excellent IPC solution, is also a backend of choose. For this purpose **protobus** (meaning Protobuf + FDBus) is developed as an alternative. This article shows how to program with generated code from protobuf 'service' tag using **protobus**.
+Google Protocol Buffers is not just a serializer/deserializer for data transmission or storage. It is also an powerful IDL (Interface Description Language) with code generation for multiple programming language. It is not only able to describe complex data structure - message, it can also describe service - the collection of methods offered by server. However, the generated code is just a skeleton and only contains common part of all 'backends', and the real binding to specific 'backend' depends on the choose of underlying channel. The 'backend' here represents an implementation of IPC solution such as http or socket. Google also give a 'backend' for communication via http - grpc. FDBus, being an excellent IPC solution, can also be a candidate of backend. For this purpose **protobus** (meaning Protobuf + FDBus) is developed as an alternative. This article shows how to program with generated code from protobuf 'service' tag using **protobus**.
 
 Defining Service with Protobuf IDL
 ====================================
@@ -139,7 +139,7 @@ If the ``CallXXX`` is called at client side, the associated ``CMyMediaPlayerServ
 
 Broadcast Events
 -------------------
-IDL of protobuf doesn't support event broadcast. However if we regard event broadcast as **method call from server to client via broadcast channel**, everything is solved. In above code, since the broadcast channel is obtained from ``offerPbService()``, what we should do is to act as a client to initiate method call with the channel:
+IDL of protobuf doesn't support event broadcast. However if we regard event broadcast as **method call from server to client via broadcast channel**, the problem is solved. In above code, since the broadcast channel is obtained from ``offerPbService()``, what we should do is to act as a client to initiate method call with the channel:
 
 .. code-block:: C++
 
@@ -151,7 +151,7 @@ IDL of protobuf doesn't support event broadcast. However if we regard event broa
  FDBPB_EXAMPLE::MediaPlayerService::Stub server(g_fdb_broadcast_channel);
  server.EmitElapseTime(0, &et, 0, 0);
 
-The piece of code is interesting: FDBPB_EXAMPLE::MediaPlayerService::Stub is a class used by client to initiate method call, but here we create an instance of it at server side. It is not intended to make a method call of course. Instead, a broadcast channel is bound with it so that when  ``EmitElapseTime()`` is called, method call is converted to event broadcast of FDBus. In this way event broadcast is supported by protobus although not supported by protobuf IDL.
+The piece of code is interesting: FDBPB_EXAMPLE::MediaPlayerService::Stub is a class used by client to initiate method call, but here we create an instance of it at server side. It is not intended to make a method call of course. Instead, since a broadcast channel is bound with it, when  ``EmitElapseTime()`` is called, method call is converted to event broadcast of FDBus. In this way event broadcast can be supported by protobus although not supported by protobuf IDL.
 
 Note that for methods acting as event handle like ``EmitElapseTime``, no response is needed thereby ``google.protobuf.Empty`` is returned in proto IDL.
 
