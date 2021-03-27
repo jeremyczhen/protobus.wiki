@@ -1,6 +1,6 @@
 Introduction
 ================
-Google Protocol Buffers is not just a serializer/deserializer for data transmission or storage. It also provides an powerful IDL (Interface Description Language) with code generation for multiple programming language. The IDL is not only able to describe complex data structure - namely message, it is also able to describe **service** - the collection of methods offered by server. However, the generated code is just a skeleton and only contains common logics of all 'backends', and the binding to specific 'backend' can be customized. The 'backend' here represents an implementation of specific IPC solution. Google already offers a 'backend' for communication via http - grpc. FDBus, being an excellent IPC solution, can also be a candidate of backend. For this purpose **protobus** (meaning Protobuf + FDBus) is developed as an alternative backend. This article shows how to program with generated code from protobuf 'service' tag using **protobus**.
+Google Protocol Buffers is not just a serializer/deserializer for data transmission or storage. It also provides an powerful IDL (Interface Description Language) with code generator for multiple programming language. The IDL is not only able to describe complex data structure - namely message, it is also able to describe **service** - the collection of methods offered by server. However, the generated code is just a skeleton and only contains common logics of all 'backends', and the binding to specific 'backend' can be customized. The 'backend' here represents an implementation of specific IPC solution. Google already offers a 'backend' for communication via http - grpc. FDBus, being an excellent IPC solution, can also be a candidate of backend. For this purpose **protobus** (meaning Protobuf + FDBus) is developed as an alternative backend. This article shows how to program with generated code from protobuf 'service' tag using **protobus**.
 
 Defining Service with Protobuf IDL
 ====================================
@@ -194,20 +194,20 @@ IDL of protobuf doesn't support event broadcast. However if we regard event broa
 
 The piece of code is interesting: FDBPB_EXAMPLE::MediaPlayerService::Stub is a class used by client to initiate method call, but here we create an instance of it at server side. It is not intended to make a method call of course. Instead, since a broadcast channel is bound with it, when  ``EmitElapseTime()`` is called, method call is converted to event broadcast of FDBus. In this way event broadcast can be supported by protobus although not supported by protobuf IDL.
 
-Note that for methods acting as event broadcast like ``EmitElapseTime``, no response is needed thereby ``google.protobuf.Empty`` is returned in proto IDL.
+Note that for methods acting as event broadcast like ``EmitElapseTime``, no response is needed thereby ``google.protobuf.Empty`` is returned in proto IDL. In addition all arguments except the returned data "&et" are not used and should set to 0.
 
 Implementing the Client
 =========================
 Implementing Server Class
 -----------------------------
-At client side if event will be subscribed and processed, you shall act as a server to subclass the generated ``FdbPbExample::MediaPlayerService`` and implement the methods acting as event handle:
+At client side if event is interested and will be processed, you shall act as a server to subclass the generated ``FdbPbExample::MediaPlayerService`` and implement the methods as event handle:
 
 .. code-block:: C++
 
- class CMyMediaPlayerService : public FDBPB_EXAMPLE::MediaPlayerService
+ class CMyMediaPlayerClient : public FDBPB_EXAMPLE::MediaPlayerService
  {
  public:
-    CMyMediaPlayerService()
+    CMyMediaPlayerClient()
     {}
     
     void EmitElapseTime(::google::protobuf::RpcController* controller,
@@ -224,13 +224,15 @@ At client side if event will be subscribed and processed, you shall act as a ser
     }
  };
 
+When `server.EmitElapseTime(0, &et, 0, 0);` is called at server side, CMyMediaPlayerClient::EmitElapseTime() will be triggerred to handle the event.
+
 Registering Protobuf Service to FDBus
 ---------------------------------------
 After the service class is implemented, next step is to register it to FDBus. The following is a demonstration:
 
 .. code-block:: C++
 
- static CMyMediaPlayerService g_fdb_pb_server;
+ static CMyMediaPlayerClient g_fdb_pb_server;
  static CFdbPbComponent g_fdb_media_player_component("media player");
  static google::protobuf::RpcChannel *g_fdb_invoke_channel = 0;
  g_fdb_invoke_channel =  g_fdb_media_player_component.queryPbService("com.xxx.media-service", &g_fdb_pb_server,
@@ -245,15 +247,15 @@ After the service class is implemented, next step is to register it to FDBus. Th
             }
         }, "Emit");
 
-The ``queryPbService()`` creates a FDBus client with bus name being "com.xxx.media-service", bind it with protobuf service ``CMyMediaPlayerService``  and registering a lambda to process online/offline notification. It also return a channel for method call upon the server. The last parameter "Emit" tell ``queryPbService()`` to only pick out the methods starting with "Emit" string as event handle. In above proto file the following methods will be registered to handle event broadcasted by the server:
+The ``queryPbService()`` creates a FDBus client, connects to the server with name being "com.xxx.media-service", bind it with protobuf client ``CMyMediaPlayerClient``  and registering a lambda to process online/offline notification. It also return a channel for method call upon the server. The last parameter "Emit" tell ``queryPbService()`` to only pick out the methods starting with "Emit" as event handle. In above proto file the following methods will be registered to handle event broadcasted by the server:
 
-- EmitElapseTime
+- EmitElapseTime()
 
-When server broadcasts event by calling ``FDBPB_EXAMPLE::MediaPlayerService::Stub::EmitElapseTime()`` (see example of server), ``CMyMediaPlayerService::EmitElapseTime()`` implemented at client side will be called.
+When server broadcasts event by calling ``FDBPB_EXAMPLE::MediaPlayerService::Stub::EmitElapseTime()`` (see example of server), ``CMyMediaPlayerClient::EmitElapseTime()`` implemented at client side will be called.
 
 Make Method Call
 ------------------
-Making method call at client side is very similar to broadcasting event at server side, except that the channel given is not for broadcast, but for method call. Since we've already obtain the channel through ``queryPbService()``, take it and apply to method call. Remember in FDBus, the following type of method call is supported:
+Making method call at client side is very similar to broadcasting event at server side, except that the channel given is not for broadcast, but for method call. In above example we've already obtained the channel with ``queryPbService()``. Remember in FDBus, the following type of method call is supported:
 
 1) asynchronous call with return
 2) asynchronous call without return (send and forget)
@@ -269,7 +271,7 @@ However, the generated code doesn't differentiate these types and all methods on
                  ResponseType* response,
                  ::google::protobuf::Closure* done);
 
-To support all types, protobus follows the following rule when making method call:
+To support all types, the following rules are defined:
 
 +----------------------+------------------------+-----------+
 |      "response"      |         "done"         |   Type    |
@@ -283,16 +285,28 @@ To support all types, protobus follows the following rule when making method cal
 |   PBS_INVOKE_SYNC    |         null           |     4     |
 +----------------------+------------------------+-----------+
 
+The argument ``done`` is a runnable object as callback when response is received from server for asynchronous method call. It can be created with **newPbsFunction()** method. It will be released by protobus automatically. 
+
 The following is the sample code:
 
 .. code-block:: C++
 
+ // done callback with 1 argument
+ static void my_callback(FDBPB_EXAMPLE::ElapseTime &response, const char *arg1)
+ {
+     std::cout << "Async to CallNowPlayingInfo is received, "
+               << response.hour() << ", "
+               << response.minute() << ", "
+               << response.second() << ", "
+               << arg1 << std::endl;
+ }
+ 
  // example 1:
  ::FDBPB_EXAMPLE::SongId request;
  request.set_id(123456);
  FDBPB_EXAMPLE::MediaPlayerService::Stub server(g_fdb_invoke_channel);
  // response == PBS_INVOKE_ASYNC && done != 0: async call without reply (type 1)
- server.CallNextSong(0, &request, PBS_INVOKE_ASYNC, newPbsFunction<FDBPB_EXAMPLE::ElapseTime>(my_callback));
+ server.CallNextSong(0, &request, PBS_INVOKE_ASYNC, newPbsFunction<FDBPB_EXAMPLE::ElapseTime>(my_callback, "hello, world"));
 
  // example 2:
  ::FDBPB_EXAMPLE::SongId request;
@@ -315,3 +329,7 @@ The following is the sample code:
  FDBPB_EXAMPLE::MediaPlayerService::Stub server(g_fdb_invoke_channel);
  // done == 0 && response != 0: sync call with reply placed at response.
  server.CallNowPlayingInfo(0, &request, &response, 0);
+ std::cout << "Sync to CallNowPlayingInfo is received, "
+                      << response.hour() << ", "
+                      << response.minute() << ", "
+                      << response.second() << std::endl;
