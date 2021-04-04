@@ -232,10 +232,10 @@ After the service class is implemented, next step is to register it to FDBus. Th
 
 .. code-block:: C++
 
- static CMyMediaPlayerClient g_fdb_pb_server;
+ static CMyMediaPlayerClient g_fdb_pb_client;
  static CFdbPbComponent g_fdb_media_player_component("media player");
  static google::protobuf::RpcChannel *g_fdb_invoke_channel = 0;
- g_fdb_invoke_channel =  g_fdb_media_player_component.queryPbService("com.xxx.media-service", &g_fdb_pb_server,
+ g_fdb_invoke_channel =  g_fdb_media_player_component.queryPbService("com.xxx.media-service", &g_fdb_pb_client,
         [](CFdbBaseObject *obj, FdbSessionId_t sid, bool online, bool first_or_last){
             if (online && first_or_last)
             {
